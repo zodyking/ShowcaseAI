@@ -62,3 +62,18 @@ jobs:
           path: |
             out/docs/Videos
             out/state/voicebox/voicebox.log
+  # What lands on main and passed on Windows becomes the download. A new "version" in package.json makes a new release.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [windows-app, windows-test]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ShowcaseAI-windows-x64, path: dist }
+      - run: |
+          TAG="v$(jq -r .version package.json)"
+          gh release view "$TAG" || gh release create "$TAG" --title "ShowcaseAI $TAG" --generate-notes --latest
+          gh release upload "$TAG" dist/ShowcaseAI.exe --clobber
+        env: { GH_TOKEN: "${{ github.token }}" }

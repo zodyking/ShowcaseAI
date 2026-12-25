@@ -59,17 +59,21 @@ export class Room {
     await this.stop();
     if (start === 'static') { this.server = await serve(resolve(this.code, cwd || '.')); return (this.url = `http://localhost:${this.server.address().port}/`); }
     if (port && (await answers(port))) throw new Error(`Something else on this computer already uses port ${port}. Close it and try again.`);
-    this.tail = ''; let over = null;
+    this.tail = ''; let over = null, plain = 0;
     const p = (this.child = this.spawn(start, cwd, { PORT: String(port || 3000), HOST: '127.0.0.1', ...env }));
     p.on('error', (e) => { over = e; }); p.on('exit', (c) => { over ||= Object.assign(new Error(`The app stopped right after it started (${c}).`), { tail: this.tail }); });
     for (const end = Date.now() + wait; Date.now() < end; await pause(400)) {
       signal?.throwIfAborted(); if (over) { this.child = null; throw Object.assign(over, { tail: this.tail }); }
       // The address an app prints beats the one that was expected.
       const said = [...this.tail.matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})(\/[^\s"'<>)]*)?/g)].map((m) => [+m[1], m[2] || '/']);
-      for (const [n, path] of [...said, [port, '/']]) {
-        if (!n) continue;
+      for (const [n, path, guess] of [...said, [port, '/', true]]) {
+        if (!n || (guess && said.length)) continue;
         const url = `http://localhost:${n}${path.replace(/[.,;]$/, '')}`, r = await fetch(url, { signal: AbortSignal.timeout(20e3), redirect: 'manual' }).catch(() => null);
-        if (r && /html/.test(r.headers.get('content-type') || (r.status >= 300 && r.status < 400 ? 'html' : '')) && r.status < 500) return (this.url = url);
+        if (r && /html/.test(r.headers.get('content-type') || (r.status >= 300 && r.status < 400 ? 'html' : '')) && r.status < 500) {
+          // The port can answer a moment before the app prints its address, which may carry a one-time key.
+          if (guess && (plain ||= Date.now()) > Date.now() - 1500) continue;
+          return (this.url = url);
+        }
       }
     }
     await this.stop(); throw Object.assign(new Error('The app started but never answered with a page.'), { tail: this.tail });

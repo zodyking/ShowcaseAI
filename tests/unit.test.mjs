@@ -65,3 +65,8 @@ test('backdrops always carry readable type', () => {
   const lum = (h) => { const [, H, S, L] = h.match(/hsl\((\d+) (\d+)% (\d+)%\)/).map(Number), f = (n) => { const k = (n + H / 30) % 12, a = (S / 100) * Math.min(L / 100, 1 - L / 100), v = L / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(0) + 0.7152 * f(8) + 0.0722 * f(4); };
   for (const c of [null, [255, 210, 63], [36, 86, 230], [0, 255, 0], [0, 255, 255], [255, 0, 0], [128, 128, 128], [255, 120, 0], [160, 200, 40]]) { const p = paint(c && { accent: c }); for (const k of ['base', 'shape', 'deep']) { const l = lum(p[k]), ink = p.ink === '#ffffff' ? 1 : 0.009, r = (Math.max(l, ink) + 0.05) / (Math.min(l, ink) + 0.05); assert.ok(r > 3, `${c} ${k} ${r.toFixed(1)}`); } }
 });
+test('the printed address beats a port that answers first', async () => {
+  const { Room } = await import('../server/workspace.mjs'), root = join(home, 'late'); mkdirSync(join(root, 'code'), { recursive: true });
+  writeFileSync(join(root, 'code', 'app.js'), "require('http').createServer((q,r)=>{r.setHeader('content-type','text/html');r.end('x')}).listen(process.env.PORT,'127.0.0.1',()=>setTimeout(()=>console.log('http://localhost:'+process.env.PORT+'/?key=1'),900))");
+  const { freePort } = await import('../server/workspace.mjs'), room = new Room(root), port = await freePort(); try { assert.equal(await room.start({ start: 'node app.js', cwd: '', env: {}, port }), `http://localhost:${port}/?key=1`); } finally { await room.stop(); }
+});

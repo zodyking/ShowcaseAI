@@ -6,5 +6,5 @@ Node.js         MIT and others: https://github.com/nodejs/node/blob/main/LICENSE
 npm packages    The license of each package is in its folder under node_modules.
 Sign in with    OpenAI's DevKit, for NONCOMMERCIAL use only. License and notices: server/vendor/chatgpt-devkit.
 ChatGPT DevKit
-Archivo         SIL Open Font License 1.1: https://github.com/Omnibus-Type/Archivo
+Archivo, Geist  SIL Open Font License 1.1: https://github.com/Omnibus-Type/Archivo, https://github.com/vercel/geist-font
 Voicebox        Not included. Downloaded from https://github.com/jamiepine/voicebox when it is set up. MIT.

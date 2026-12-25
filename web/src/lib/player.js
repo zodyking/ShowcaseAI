@@ -5,7 +5,7 @@ import { draw, filmOf, needs } from '../../../shared/compose.js';
 import { frames } from './frames.js';
 
 export class Player {
-  constructor(canvas, id) { this.cv = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.id = id; this.pic = frames(id, 60, 1440); this.T = 0; this.playing = false; this.sounds = new Map(); this.live = []; this.on = () => {}; this.loop = this.loop.bind(this); this.raf = requestAnimationFrame(this.loop); }
+  constructor(canvas, id) { this.cv = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.id = id; this.pic = frames(id, 60, 1440); this.T = 0; this.playing = false; this.sounds = new Map(); this.live = []; this.on = () => {}; this.loop = this.loop.bind(this); Promise.all([480, 560, 600, 680, 740, 780].map((w) => document.fonts.load(`${w} 40px "Archivo Variable"`))).then(() => { this.dirty = true; }); this.raf = requestAnimationFrame(this.loop); }
   use(p) { const at = this.playing; if (at) this.pause(); this.tl = timeline(p); this.film = filmOf(p, this.tl, STYLES); this.clicks = p.brief.clicks; this.T = Math.min(this.T, Math.max(0, this.tl.dur - 1)); this.dirty = true; for (const l of this.tl.lines || []) if (l.file) this.load(l.file).catch(() => {}); if (at) this.play(); }
   close() { cancelAnimationFrame(this.raf); this.gone = true; this.quiet(); this.pic.clear(); this.ctx?.close(); }
   load(f) { this.ctx ||= new AudioContext(); if (!this.sounds.has(f)) { const p = fetch(`/media/${this.id}/voice/${f}`).then((r) => r.arrayBuffer()).then((b) => this.ctx.decodeAudioData(b)); p.catch(() => this.sounds.delete(f)); this.sounds.set(f, p); } return this.sounds.get(f); }
