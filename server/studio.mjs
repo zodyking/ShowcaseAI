@@ -33,7 +33,8 @@ function say(p, text, kind = 'do') { p.log = [...(p.log || []), { at: Date.now()
 const note = (p, text, part) => tell('note', { id: p.id, text, part });
 
 async function closeStage(id) { const s = stages.get(id); stages.delete(id); lastLive = null; await s?.camera?.close(); await s?.room?.stop(); }
-export async function closeAll() { job?.stop.abort(new Error('closing')); await Promise.all([...stages.keys()].map(closeStage)); }
+let closing = false;
+export async function closeAll() { closing = true; job?.stop.abort(new Error('closing')); await Promise.all([...stages.keys()].map(closeStage)); }
 
 export function go(id, from) {
   if (from && !order.includes(from)) throw Object.assign(new Error('There is no such step.'), { status: 400 });
@@ -41,13 +42,17 @@ export function go(id, from) {
   const stop = new AbortController(); job = { id, stop }; p.state = 'working'; p.error = null; p.ask = null; if (from) p.stage = from; Projects.save(p);
   job.done = run(p, stop.signal).catch((e) => {
     if (stop.signal.aborted) { p.state = 'stopped'; say(p, 'Stopped', 'stop'); } else { console.error(e); p.state = 'failed'; p.error = { text: e.message, code: e.code, tail: String(e.tail || '').trim().split('\n').slice(-14).join('\n') }; say(p, e.message, 'bad'); }
-  }).finally(() => { job = null; if (['done', 'failed', 'stopped'].includes(p.state)) closeStage(id).catch(() => {}); Projects.save(p); });
+  }).finally(() => { job = null; if (['done', 'failed', 'stopped'].includes(p.state)) closeStage(id).catch(() => {}); Projects.save(p); if (!closing) next(); });
   return p;
 }
+// A film that was asked for while another was being made starts by itself.
+function next() { const p = !job && Projects.list().filter((x) => x.state === 'new').at(-1); if (p) go(p.id, 'read'); }
 export async function stop(id) { if (job?.id === id) { job.stop.abort(new DOMException('Stopped', 'AbortError')); await job.done; } else { const p = Projects.get(id); await closeStage(id); if (p.state === 'ask') { p.state = 'stopped'; Projects.save(p); } } }
 
 const WORK = { read, start, plan, shoot, write, voice: speak, check, render: make };
 async function run(p, signal) {
+  // Another app that is still open, waiting for an answer, could hold the same port. It opens again when its turn comes.
+  await Promise.all([...stages.keys()].filter((id) => id !== p.id).map(closeStage));
   for (let i = order.indexOf(p.stage); i < order.length; i++) {
     signal.throwIfAborted(); p.stage = order[i]; p.state = 'working'; Projects.save(p);
     const ask = await WORK[p.stage](p, signal);
@@ -177,13 +182,13 @@ export const mark = (p) => { const { at, ...tl } = timeline(p); return `${tl.dur
 // Films one scene again, with a note from the person, and writes new words for that scene only.
 export function reshoot(id, sceneId, wish) {
   const p = Projects.get(id), i = p.scenes.findIndex((s) => s.id === sceneId); if (i < 0) throw Object.assign(new Error('No such scene'), { status: 404 }); if (job) throw Object.assign(new Error('Wait for the current film to finish.'), { status: 409 });
-  const stop = new AbortController(), old = { ...p.scenes[i] }; job = { id, stop }; p.state = 'working'; p.stage = 'shoot'; p.error = null; Projects.save(p);
+  const stop = new AbortController(), old = { ...p.scenes[i] }, words = p.script.scenes[i]; job = { id, stop }; p.state = 'working'; p.stage = 'shoot'; p.error = null; Projects.save(p);
   job.done = (async () => {
     const cam = await open(p, stop.signal), s = p.scenes[i]; await cam.go(s.path || p.home || '/'); await film(p, cam, s, p.scenes[i + 1], stop.signal, String(wish || '').slice(0, 600)); if (!s.take) throw new Error(`${s.title} could not be filmed: ${s.stuck}`);
     p.stage = 'write'; Projects.save(p); const one = await director.write({ app: p.app, brief: { ...p.brief, length: Math.max(20, p.brief.length / p.scenes.length) }, scenes: [s], signal: stop.signal }); await proof(p, one, [s], stop.signal); p.script.scenes[i] = one.scenes[0]; p.stage = 'voice'; Projects.save(p); await speak(p, stop.signal); await check(p); p.stage = 'render'; p.state = 'done'; say(p, `${s.title} is ready`, 'done');
-  })().catch((e) => { p.scenes[i] = old; p.state = 'done'; p.stage = 'render'; if (!stop.signal.aborted) { console.error(e); p.error = { text: e.message, code: e.code }; } }).finally(async () => { job = null; sweep(p); await closeStage(id); Projects.save(p); });
+  })().catch((e) => { p.scenes[i] = old; p.script.scenes[i] = words; p.state = 'done'; p.stage = 'render'; if (!stop.signal.aborted) { console.error(e); p.error = { text: e.message, code: e.code }; } }).finally(async () => { job = null; sweep(p); await closeStage(id); Projects.save(p); if (!closing) next(); });
   return p;
 }
 // Records changed lines, without touching the picture.
-export function revoice(id) { const p = Projects.get(id); if (job) throw Object.assign(new Error('Wait for the current film to finish.'), { status: 409 }); const stop = new AbortController(); job = { id, stop }; p.state = 'working'; p.stage = 'voice'; p.error = null; Projects.save(p); job.done = speak(p, stop.signal).then(() => check(p)).catch((e) => { if (!stop.signal.aborted) p.error = { text: e.message, code: e.code }; }).finally(() => { job = null; p.state = 'done'; p.stage = 'render'; Projects.save(p); }); return p; }
+export function revoice(id) { const p = Projects.get(id); if (job) throw Object.assign(new Error('Wait for the current film to finish.'), { status: 409 }); const stop = new AbortController(); job = { id, stop }; p.state = 'working'; p.stage = 'voice'; p.error = null; Projects.save(p); job.done = speak(p, stop.signal).then(() => check(p)).catch((e) => { if (!stop.signal.aborted) p.error = { text: e.message, code: e.code }; }).finally(() => { job = null; p.state = 'done'; p.stage = 'render'; Projects.save(p); if (!closing) next(); }); return p; }
 export const cover = (p) => { const s = shot(p).at(-1); return s ? join(dirOf(p.id), 'take', s.take.id, `${s.take.frames.length - 1}.jpg`) : null; };

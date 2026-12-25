@@ -35,6 +35,8 @@ test('from a folder to a film', { timeout: 280e3 }, async () => {
     // One scene filmed again, with a note, leaves the other alone.
     const [one, two] = p.scenes.map((x) => x.take.id); await s.call(`${at}/scene/${p.scenes[0].id}/again`, 'POST', { note: 'Slower' }); p = await s.until(p.id); assert.equal(p.error, null); assert.notEqual(p.scenes[0].take.id, one); assert.equal(p.scenes[1].take.id, two);
     p = await s.call(`${at}/scene/${p.scenes[0].id}`, 'PUT', { off: true }); await assert.rejects(s.call(`${at}/scene/${p.scenes[1].id}`, 'PUT', { off: true })); assert.match(readFileSync(p.film.file.replace('.mp4', '.srt'), 'utf8'), /This is Tidy/);
+    // Asked for while another one is being made: it starts when that one is done.
+    await s.call(`${at}/go`, 'POST', { from: 'check' }); const q = await s.call('/api/projects', 'POST', { source: site, brief: { ask: true } }); assert.equal(q.state, 'new'); await s.until(p.id); assert.equal((await s.until(q.id)).ask?.what, 'run'); p = await s.call(at);
     await s.call(at, 'DELETE'); await assert.rejects(s.call(at)); assert.ok(existsSync(p.film.file), 'the finished film is kept');
   } finally { await s.close(); }
 });
