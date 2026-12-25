@@ -168,7 +168,8 @@ export function report(p) {
     if (g) for (const b of g.beats) if (b.dur > 9000 && !p.script.scenes[i].beats[g.beats.indexOf(b)].steps.length) { add(false, `${name} holds one picture for ${Math.round(b.dur / 1000)} seconds.`, s.id); break; }
   }
   const bad = lines(p).filter((l) => director.FILLER.test(l.say)); for (const l of bad) add(false, `Filler: "${l.say.match(director.FILLER)[0]}"`);
-  const fast = tl.lines.filter((l) => l.file && l.text.split(/\s+/).length / (l.dur / 60000) > 215); if (fast.length) add(false, `${fast.length === 1 ? 'One line is' : `${fast.length} lines are`} spoken very fast.`);
+  // A line without its silences measures faster than running speech, and one of a few words says nothing about speed.
+  const fast = tl.lines.filter((l) => { const n = l.text.split(/\s+/).length; return l.file && n > 7 && n / (l.dur / 60000) > 230; }); if (fast.length) add(false, `${fast.length === 1 ? 'One line is' : `${fast.length} lines are`} spoken very fast.`);
   if (!out.some((x) => x.scene)) add(true, 'Every scene reaches its goal'); if (!bad.length) add(true, 'No filler in the narration'); if (!fast.length) add(true, 'Narration at a natural speed'); add(true, 'Keys and passwords kept off screen');
   const s = Math.round(tl.dur / 1000); add(s <= p.brief.length * 1.35 && s >= p.brief.length * 0.5, `Runs ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); return out;
 }
