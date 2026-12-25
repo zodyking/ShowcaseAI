@@ -1,0 +1,79 @@
+name: Build
+permissions: { contents: read }
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  windows-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
+      - run: sh desktop/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: ShowcaseAI-windows-x64, path: dist/ShowcaseAI.exe }
+  # The parts that only Windows can prove: the tests with Edge, the unpacking, and the finished exe opening its window.
+  windows-test:
+    needs: windows-app
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
+      - uses: actions/download-artifact@v4
+        with: { name: ShowcaseAI-windows-x64, path: dist }
+      - run: choco install ffmpeg --no-progress -y
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - run: Set-Content payload.zip x; go test -v .
+        working-directory: desktop
+      - run: ./tests/window.ps1 dist/ShowcaseAI.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: window, path: shots, if-no-files-found: ignore }
+  # The real thing: InkFrame Studio filmed on Windows with Edge and narrated by Voicebox. Only the AI is written down.
+  film:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: choco install ffmpeg --no-progress -y
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: node tests/help/film.mjs tests/demo/inkframe.mjs voicebox=kokoro:am_michael
+        env: { FILM_HOME: "${{ github.workspace }}/out" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film
+          if-no-files-found: ignore
+          path: |
+            out/docs/Videos
+            out/state/voicebox/voicebox.log
+  # What lands on main and passed on Windows becomes the download. A new "version" in package.json makes a new release.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [windows-app, windows-test]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ShowcaseAI-windows-x64, path: dist }
+      - run: |
+          TAG="v$(jq -r .version package.json)"
+          gh release view "$TAG" || gh release create "$TAG" --title "ShowcaseAI $TAG" --generate-notes --latest
+          gh release upload "$TAG" dist/ShowcaseAI.exe --clobber
+        env: { GH_TOKEN: "${{ github.token }}" }

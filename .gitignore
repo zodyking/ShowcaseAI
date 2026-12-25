@@ -1,0 +1,8 @@
+node_modules/
+web/dist/
+dist/
+desktop/stage/
+desktop/runtime/
+desktop/payload.zip
+*.log
+.env
